@@ -31,22 +31,27 @@ Hold the button on the side and it listens.
 The board resets whenever its serial port is opened, so a small background bridge
 keeps the port open. Each Claude Code session starts it if it isn't running, and
 it reconnects by itself if you unplug the board. Claude Code's hooks send it one
-word per event (think, work, done, ask, sleep). macOS only; it needs Python 3 from
-Apple's Command Line Tools (`xcode-select --install`), which most developers have.
+word per event (think, work, done, ask, sleep).
+
+- **macOS:** uses Python 3 from Apple's Command Line Tools (`xcode-select --install`),
+  which most developers already have.
+- **Windows 10/11:** uses the built-in PowerShell, nothing to install. The board's
+  USB chip (WCH CH343) normally works with Windows' own driver; if no COM port
+  appears in Device Manager, install WCH's CH343 driver.
 
 ## Troubleshooting
 
-`tail ~/.claude/desk-buddy/bridge.log`
+Log: `~/.claude/desk-buddy/bridge.log` (Windows: `%USERPROFILE%\\.claude\\desk-buddy\\bridge.log`)
 
 - `connected /dev/cu.usbmodem...` then `sent:` / `board: pet:` lines: all good.
 - No `connected` line: try another cable (some are charge-only) or port.
 - Other USB-serial gadgets plugged in: unplug them, or set `DESK_BUDDY_PORT`
-  to the right `/dev/cu.*` device in your environment before starting Claude Code.
+  (e.g. `/dev/cu.usbmodem1234` or `COM5`) before starting Claude Code.
 
 ## Uninstall
 
     claude plugin uninstall desk-buddy@desk-buddy
-    pkill -f "desk-buddy.*bridge.py"
+    pkill -f "desk-buddy.*bridge"          # Windows: close the hidden powershell.exe running bridge.ps1
 
 ## Changing the art
 

@@ -9,7 +9,7 @@ import logging
 HOME = os.path.expanduser("~/.claude/desk-buddy")
 os.makedirs(HOME, exist_ok=True)
 PORT_TCP = 47321
-GLOBS = ["/dev/cu.usbmodem*", "/dev/cu.wchusbserial*", "/dev/cu.usbserial*", "/dev/cu.SLAB_USBtoUART*"]
+GLOBS = ["/dev/cu.usbmodem*", "/dev/cu.wchusbserial*", "/dev/cu.usbserial*", "/dev/cu.SLAB_USBtoUART*", "/dev/ttyACM*", "/dev/ttyUSB*"]
 BOOT_WAIT = 3.0
 
 h = RotatingFileHandler(os.path.join(HOME, "bridge.log"), maxBytes=500_000, backupCount=1)
@@ -112,7 +112,12 @@ def daemonize():
 
 if __name__ == "__main__":
     if "--daemon" in sys.argv: daemonize()
+    # Claim the TCP port first: if another bridge already has it, leave the board alone.
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    try:
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", PORT_TCP), Handler)
+    except OSError:
+        sys.exit(0)
     log.info("bridge starting")
     threading.Thread(target=keep_connected, daemon=True).start()
-    socketserver.ThreadingTCPServer.allow_reuse_address = True
-    socketserver.ThreadingTCPServer(("127.0.0.1", PORT_TCP), Handler).serve_forever()
+    server.serve_forever()
