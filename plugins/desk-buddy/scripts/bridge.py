@@ -16,7 +16,7 @@ h = RotatingFileHandler(os.path.join(HOME, "bridge.log"), maxBytes=500_000, back
 h.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S"))
 log = logging.getLogger("bridge"); log.addHandler(h); log.setLevel(logging.INFO)
 
-fd, lock = None, threading.Lock()
+fd, lock, pending = None, threading.Lock(), None   # pending: last word received while connecting
 
 def find_port():
     override = os.environ.get("DESK_BUDDY_PORT")
@@ -68,7 +68,12 @@ def keep_connected():
                     end = time.time() + BOOT_WAIT
                     while time.time() < end:
                         buf = log_lines(buf, read_some(f, 0.2))
-                    with lock: fd = f
+                    global pending
+                    with lock:
+                        fd = f
+                        if pending:
+                            os.write(fd, pending + b"\n"); log.info("sent (queued): %s", pending.decode(errors="replace"))
+                            pending = None
                     log.info("connected %s", p)
                 except Exception as e:
                     log.info("open failed: %s", e)
@@ -89,8 +94,9 @@ class Handler(socketserver.StreamRequestHandler):
         word = self.rfile.readline().strip()[:20]
         if not word: return
         with lock:
+            global pending
             if fd is None:
-                log.info("drop (board not connected): %s", word.decode(errors="replace")); return
+                pending = word; log.info("queued (board not connected yet): %s", word.decode(errors="replace")); return
             try:
                 os.write(fd, word + b"\n"); log.info("sent: %s", word.decode(errors="replace"))
             except Exception as e:
