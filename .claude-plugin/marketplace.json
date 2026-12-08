@@ -1,0 +1,11 @@
+{
+  "name": "desk-buddy",
+  "owner": { "name": "Desk Buddy" },
+  "plugins": [
+    {
+      "name": "desk-buddy",
+      "source": "./plugins/desk-buddy",
+      "description": "Drives the Desk Buddy pixel pet over USB: it thinks, works, cheers and sleeps along with Claude Code."
+    }
+  ]
+}
