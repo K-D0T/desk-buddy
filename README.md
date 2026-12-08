@@ -41,7 +41,7 @@ word per event (think, work, done, ask, sleep).
 
 ## Troubleshooting
 
-Log: `~/.claude/desk-buddy/bridge.log` (Windows: `%USERPROFILE%\\.claude\\desk-buddy\\bridge.log`)
+Log: `~/.claude/desk-buddy/bridge.log` (Windows: `%USERPROFILE%\.claude\desk-buddy\bridge.log`)
 
 - `connected /dev/cu.usbmodem...` then `sent:` / `board: pet:` lines: all good.
 - No `connected` line: try another cable (some are charge-only) or port.
