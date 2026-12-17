@@ -2,7 +2,7 @@
 # Keeps the board's COM port open (opening it can reset the board) and forwards
 # words from the Claude Code hook sent to 127.0.0.1:47321.
 #
-# Talk to Claude: hold the buddy's head, talk, let go. The bridge records the
+# Talk to Claude: press and hold the buddy's puck, talk, let go. The bridge records the
 # microphone (Windows' built-in winmm recorder), turns it into text (Windows'
 # built-in System.Speech) and types it into the Claude Code chat you used last,
 # which it brings to the front.
@@ -172,7 +172,7 @@ function Transcribe {
 
 function Type-IntoChat([string]$text) {
     if (-not $script:targetSid -or $script:targetHwnd -eq [IntPtr]::Zero -or -not [DeskBuddyWin]::IsWindow($script:targetHwnd)) {
-        Send-Word 'ask'; Say 'Open Claude Code first, then hold my head and talk.'; return
+        Send-Word 'ask'; Say 'Open Claude Code and send a message first, then press the puck and talk.'; return
     }
     if (-not [DeskBuddyWin]::Focus($script:targetHwnd)) {
         Log 'could not focus chat window'; Send-Word 'ask'; Say "I couldn't get to your Claude chat."; return

@@ -1,12 +1,12 @@
 # Desk Buddy: instructions for Claude
 
 Desk Buddy is a little USB pixel pet (ESP32-S3 board with a screen and a button on
-its head). It reacts while Claude Code works, and holding its head lets the user talk:
+its head, called the puck). It reacts while Claude Code works, and pressing the puck lets the user talk:
 what they say is typed into the Claude Code chat they used last and sent.
 
 The person you're helping is probably not a developer and got this as a gift. Keep
 it friendly and short, do the work yourself, and only ask them to do physical things
-(plug in, click Allow, hold the head). The board already has its program on it:
+(plug in, click Allow, press the puck). The board already has its program on it:
 never flash firmware unless they ask.
 
 ## When they ask you to set it up
@@ -39,7 +39,7 @@ never flash firmware unless they ask.
    on). Accessibility is what lets the buddy type into the chat. Windows asks nothing.
 
 7. **Try it.** They send you any message first (that's how the buddy learns which
-   chat is theirs), then hold the buddy's head, say something, and let go. Their
+   chat is theirs), then press and hold the puck, say something, and let go. Their
    words should appear in this chat and be sent. Then check the log (below) with them.
 
 ## When something isn't working
@@ -55,7 +55,7 @@ go to `~/.claude/desk-buddy/bridge-errors.log`.
 | `voice: error: … permission` | Turn on Desk Buddy Voice in System Settings > Privacy & Security > Microphone and Speech Recognition |
 | `heard: ''` | Heard nothing: check the Mac/PC microphone, speak while holding, hold a bit longer |
 | `typed into chat …: error: accessibility permission` | Accessibility is off, or the switch belongs to an older build. Run `tccutil reset Accessibility com.deskbuddy.voice`, then `pkill -f DeskBuddyVoice` and restart Claude Code; it asks again |
-| `Open Claude Code first` (spoken) | It doesn't know their chat yet: send any message in Claude Code, then try again |
+| `Open Claude Code and send a message first` (spoken) | It doesn't know their chat and the Claude desktop app isn't open: send any message in Claude Code, then try again |
 | Windows `microphone error` or always `heard:` empty | Settings > Privacy & security > Microphone > allow desktop apps |
 | Windows `no Windows speech recognizer installed` | Settings > Time & language > Speech: add an English speech pack |
 | every pose sent twice | Old Desk Buddy hooks in `~/.claude/settings.json` from an earlier kit: remove the ones calling `desk-buddy.sh` outside the plugin |
