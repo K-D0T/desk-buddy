@@ -67,8 +67,13 @@ session starts it again.
 ## How it fits together
 
 - `plugins/desk-buddy/hooks/hooks.json`: Claude Code hooks send one word per event
-  (`think`, `work`, `done`, `ask`, `idle`, `sleep`) plus the chat's session id and app
-  to the bridge on 127.0.0.1:47321 (`scripts/desk-buddy.sh`).
+  (`think`, `work`, `done`, `ask`, `idle`, `sleep`, plus `oops`, `party`, `helper`,
+  `helped`, `squish`, `pop`) and the chat's session id and app to the bridge on
+  127.0.0.1:47321 (`scripts/desk-buddy.sh`). `work` becomes `work:search`,
+  `work:edit` or `work:run` by tool; the bridge sends both words, so older firmware
+  just shows `work`. `party` is only sent after a `git push` or `gh pr merge`.
+- The bridge also sends `clock HHMM` and `season xmas|newyear|bday|none` on connect
+  and every 5 minutes (birthday from `~/.claude/desk-buddy/birthday`, `MM-DD`).
 - `scripts/start-bridge.sh` (SessionStart): starts the bridge if needed, and replaces
   one left over from an older plugin version.
 - `scripts/bridge.py` (macOS/Linux) and `scripts/bridge.ps1` (Windows): keep the serial
@@ -78,4 +83,8 @@ session starts it again.
   Accessibility, so macOS asks under its own name. Listens on 127.0.0.1:47322.
 - Windows uses only built-in pieces: winmm to record, System.Speech to transcribe,
   SendKeys to paste into the chat window.
-- `firmware/`: the board's Arduino sketch. Prints `button: down` / `button: up`.
+- `firmware/`: the board's Arduino sketch. Prints `button: down` / `button: up`
+  (and `trick` / `petted` for 2 or 3+ quick taps, handled on the board). The 8 studio
+  poses sit between PASTE START/END; the extra poses after it come from
+  `firmware/gen_extra_poses.py`. Flash with USB CDC On Boot Disabled, 16MB flash,
+  460800 baud, after stopping the bridge.

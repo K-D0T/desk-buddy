@@ -16,13 +16,34 @@ and restart Claude Code.
 
 ## What it does
 
-| Claude is...         | The pet...                              |
-|----------------------|-----------------------------------------|
-| reading your message | thinks (thought bubble)                 |
-| using tools          | grabs its laptop and types              |
-| finished             | cheers, then relaxes                    |
-| waiting on you       | shows a "!"                             |
-| quiet for 3 minutes  | falls asleep (screen dims, Z)           |
+| Claude is...                  | The pet...                                   |
+|-------------------------------|----------------------------------------------|
+| reading your message          | thinks (thought bubble)                      |
+| reading or searching files    | peers through a magnifying glass             |
+| editing code                  | hammers away                                 |
+| running commands              | types at a little terminal                   |
+| using other tools             | grabs its laptop and types                   |
+| running helper agents         | gets a tiny buddy beside it                  |
+| hitting an error              | winces, sweat drop, red flash                |
+| pushing to GitHub / merging   | throws a confetti party, rainbow lights      |
+| compressing a long chat       | gets squished flat, then pops back up        |
+| finished                      | cheers, then relaxes                         |
+| waiting on you                | shows a "!"                                  |
+| quiet for 3 minutes           | yawns, then falls asleep (screen dims, Z)    |
+
+**Its own life, too:** between jobs it blinks, looks around and stretches (and sips
+coffee in the morning). Wake it after a long nap and it jumps with a "!". After
+midnight it wears a nightcap, and if you're still working late it yawns at you.
+
+**Holidays:** a Santa hat and snow all December, fireworks on New Year's Eve and Day.
+For a birthday party hat and confetti, put the date in
+`~/.claude/desk-buddy/birthday` as `MM-DD` (for example `03-14`).
+
+**The puck:** hold it to talk (below). Tap it twice quickly for a trick (wave, spin or
+dance); tap it three or more times to pet it (hearts).
+
+Firmware older than the one in this repo still works with the plugin: it just shows
+the laptop pose for every tool and skips the new tricks.
 
 ## Talk to Claude
 

@@ -59,6 +59,20 @@ $pending = $null
 $buf = ''
 $nextTry = [DateTime]::MinValue
 
+# The board has no clock: tell it the time (nightcap, morning coffee) and the season (hats).
+$BirthdayFile = Join-Path $Dir 'birthday'    # optional: one line, MM-DD
+$nextClock = [DateTime]::MaxValue
+function Send-Clock {
+    if (-not $script:port) { return }
+    $now = [DateTime]::Now
+    $bday = ''
+    try { $bday = (Get-Content -Raw $BirthdayFile -ErrorAction Stop).Trim() } catch {}
+    $season = if ($bday -eq $now.ToString('MM-dd')) { 'bday' }
+              elseif (($now.Month -eq 12 -and $now.Day -eq 31) -or ($now.Month -eq 1 -and $now.Day -eq 1)) { 'newyear' }
+              elseif ($now.Month -eq 12) { 'xmas' } else { 'none' }
+    Send-Word ("clock {0}`nseason {1}" -f $now.ToString('HHmm'), $season)
+}
+
 function Send-Word([string]$word) {
     if ($script:port) {
         try { $script:port.Write("$word`n"); Log "sent: $word" }
@@ -264,6 +278,8 @@ while ($true) {
                     $port.Write("$pending`n"); Log "sent (queued): $pending"; $pending = $null
                 }
                 Log "connected $name"
+                Send-Clock
+                $nextClock = [DateTime]::Now.AddMinutes(5)
             } catch {
                 Log "open failed: $($_.Exception.Message)"
                 try { $p.Close() } catch {}
@@ -280,6 +296,8 @@ while ($true) {
         } catch { Drop-Port $_.Exception.Message }
     }
 
+    if ($port -and [DateTime]::Now -ge $nextClock) { Send-Clock; $nextClock = [DateTime]::Now.AddMinutes(5) }
+
     # Words from the hook.
     while ($listener.Pending()) {
         $client = $listener.AcceptTcpClient()
@@ -289,9 +307,12 @@ while ($true) {
             # "<word>" or "<word> <session_id> <app>" from the Claude Code hook
             $parts = @(([string]$reader.ReadLine()).Trim() -split '\s+' | Where-Object { $_ })
             if ($parts.Count -gt 0) {
-                $word = $parts[0]
-                if ($word.Length -gt 20) { $word = $word.Substring(0, 20) }
-                Send-Word $word
+                if ($parts[0] -cnotmatch '^[a-z]{1,10}(:[a-z]{1,10})?$') { continue }
+                # "work:search" goes to the board as two lines: old firmware just shows
+                # "work" and ignores "search"; new firmware shows the magnifying glass.
+                $words = $parts[0] -split ':'
+                $word = $words[0]
+                Send-Word ($words -join "`n")
                 if ($parts.Count -gt 1 -and $parts[1] -match '^[A-Za-z0-9-]{8,64}$') {
                     try { Hook-Event $word $parts[1] } catch { Log "voice error: $($_.Exception.Message)" }
                 }

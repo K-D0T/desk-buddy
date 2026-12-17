@@ -62,9 +62,9 @@ def send_word(word):
     if isinstance(word, str): word = word.encode()
     with lock:
         if fd is None:
-            pending = word; log.info("queued (board not connected yet): %s", word.decode(errors="replace")); return
+            pending = word; log.info("queued (board not connected yet): %s", word.decode(errors="replace").replace("\n", " + ")); return
         try:
-            os.write(fd, word + b"\n"); log.info("sent: %s", word.decode(errors="replace"))
+            os.write(fd, word + b"\n"); log.info("sent: %s", word.decode(errors="replace").replace("\n", " + "))
         except Exception as e:
             log.info("write failed: %s", e)
 
@@ -78,6 +78,34 @@ def log_lines(buf, data):
         if line == "button: down": voice.button_down()
         elif line == "button: up": voice.button_up()
     return buf
+
+BIRTHDAY_FILE = os.path.join(HOME, "birthday")    # optional: one line, MM-DD
+
+def season_now(t):
+    try:
+        bday = open(BIRTHDAY_FILE).read().strip()
+    except OSError:
+        bday = ""
+    if bday == time.strftime("%m-%d", t): return "bday"
+    if (t.tm_mon, t.tm_mday) in ((12, 31), (1, 1)): return "newyear"
+    if t.tm_mon == 12: return "xmas"
+    return "none"
+
+def send_clock():
+    """The board has no clock: tell it the time (nightcap, morning coffee) and the season (hats)."""
+    t = time.localtime()
+    with lock:
+        if fd is None: return
+        msg = "clock %02d%02d\nseason %s" % (t.tm_hour, t.tm_min, season_now(t))
+        try:
+            os.write(fd, msg.encode() + b"\n"); log.info("sent: %s", msg.replace("\n", ", "))
+        except Exception as e:
+            log.info("write failed: %s", e)
+
+def clock_loop():
+    while True:
+        time.sleep(300)
+        send_clock()
 
 def keep_connected():
     global fd, pending
@@ -98,6 +126,7 @@ def keep_connected():
                             os.write(fd, pending + b"\n"); log.info("sent (queued): %s", pending.decode(errors="replace"))
                             pending = None
                     log.info("connected %s", p)
+                    send_clock()
                 except Exception as e:
                     log.info("open failed: %s", e)
             time.sleep(1)
@@ -116,9 +145,12 @@ class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         # "<word>" or "<word> <session_id>" from the Claude Code hook
         parts = self.rfile.readline().decode(errors="replace").split()
-        if not parts: return
-        word = parts[0][:20]
-        send_word(word)
+        if not parts or not re.fullmatch(r"[a-z]{1,10}(:[a-z]{1,10})?", parts[0]): return
+        # "work:search" goes to the board as two lines in one write: old firmware just
+        # shows "work" and ignores "search"; new firmware shows the magnifying glass.
+        words = parts[0].split(":")
+        word = words[0]
+        send_word("\n".join(words))
         if len(parts) > 1 and re.fullmatch(r"[A-Za-z0-9-]{8,64}", parts[1]):
             app = parts[2] if len(parts) > 2 and re.fullmatch(r"[A-Za-z0-9.-]{3,200}", parts[2]) else "-"
             voice.hook_event(word, parts[1], app)
@@ -369,5 +401,6 @@ if __name__ == "__main__":
     with open(os.path.join(HOME, "bridge.where"), "w") as f: f.write(HERE + "\n")
     log.info("bridge starting (%s)", HERE)
     threading.Thread(target=keep_connected, daemon=True).start()
+    threading.Thread(target=clock_loop, daemon=True).start()
     threading.Thread(target=voice.setup, daemon=True).start()
     server.serve_forever()
