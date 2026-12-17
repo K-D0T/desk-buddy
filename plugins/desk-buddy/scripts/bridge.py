@@ -2,7 +2,7 @@
 # Desk Buddy bridge. Keeps the board's serial port open (opening it resets the
 # board) and forwards words from the Claude Code hook sent to 127.0.0.1:47321.
 #
-# Talk to Claude: hold the buddy's head, talk, let go. The small "Desk Buddy Voice"
+# Talk to Claude: press and hold the buddy's puck, talk, let go. The small "Desk Buddy Voice"
 # helper app (macOS speech recognition) hears it, and the bridge has it typed into
 # the Claude Code chat you used last, which it brings to the front.
 #
@@ -127,6 +127,7 @@ class Handler(socketserver.StreamRequestHandler):
 
 APP = os.path.join(HOME, "Desk Buddy Voice.app")
 APP_BIN = os.path.join(APP, "Contents", "MacOS", "DeskBuddyVoice")
+NO_CHAT = "Open Claude Code and send a message first, then press the puck and talk."
 MIN_HOLD = 0.35                                     # shorter presses are taps: ignored
 INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -205,29 +206,33 @@ def launch_voice_app():
 
 TARGET_FILE = os.path.join(HOME, "last-chat")
 
-def load_target():
-    try:
-        sid, app = open(TARGET_FILE).read().split()[:2]
-        return sid, app
-    except (OSError, ValueError):
-        return None, None
+DESKTOP_APP = "com.anthropic.claudefordesktop"     # the Claude desktop app
 
-def save_target(sid, app):
+def load_chats():
+    """Open chats, oldest first: [(session_id, app bundle id or "-")]."""
+    chats = []
     try:
-        if sid:
-            with open(TARGET_FILE, "w") as f: f.write("%s %s\n" % (sid, app or "-"))
-        elif os.path.exists(TARGET_FILE):
-            os.remove(TARGET_FILE)
+        for line in open(TARGET_FILE):
+            f = line.split()
+            if len(f) >= 2: chats.append((f[0], f[1]))
+    except OSError:
+        pass
+    return chats[-20:]
+
+def save_chats(chats):
+    try:
+        with open(TARGET_FILE, "w") as f:
+            for sid, app in chats[-20:]: f.write("%s %s\n" % (sid, app or "-"))
     except OSError:
         pass
 
 class Voice:
-    """Hold the head: listen. Let go: type what was said into the last-used Claude Code chat."""
+    """Hold the puck: listen. Let go: type what was said into the last-used Claude Code chat."""
     def __init__(self):
         self.ready = False          # helper app built and running
         self.listening = False
         self.pressed_at = 0.0
-        self.target, self.app = load_target()   # Claude Code chat used last, and the app it runs in
+        self.chats = load_chats()   # open Claude Code chats and the app each runs in, last used at the end
         self.mu = threading.Lock()
 
     def setup(self):
@@ -240,15 +245,23 @@ class Voice:
     def say(self, text):
         subprocess.Popen(["say", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    @property
+    def target(self):
+        return self.chats[-1] if self.chats else (None, None)
+
+    def forget(self, sid):
+        self.chats = [c for c in self.chats if c[0] != sid]
+        save_chats(self.chats)
+
     def hook_event(self, word, sid, app):
         """A Claude Code hook fired in chat `sid`, running inside `app` (macOS bundle id or "-")."""
-        if word == "sleep":                        # that chat closed
-            if self.target == sid: self.target = None; save_target(None, None)
+        if word == "sleep":                        # that chat closed: fall back to the one before it
+            self.forget(sid)
             return
-        if sid != self.target or app != self.app:
+        if self.target != (sid, app):
             log.info("chat in use: %s (%s)", sid[:8], app)
-            self.target, self.app = sid, app
-            save_target(sid, app)
+            self.chats = [c for c in self.chats if c[0] != sid] + [(sid, app)]
+            save_chats(self.chats)
         if word in ("think", "idle") and IS_MAC and self.ready:
             # You just sent a message / opened a chat, so its window is in front: remember it.
             try:
@@ -297,23 +310,41 @@ class Voice:
             log.info("heard: %r", text)
             if not text:
                 send_word("idle"); return
-            if not self.target:
-                send_word("ask"); self.say("Open Claude Code first, then hold my head and talk."); return
-            try:
-                reply = voice_cmd("send %s\t%s\t%s" % (self.target, self.app or "-", text), 10.0)
-            except OSError as e:
-                reply = "error: %s" % e
-            log.info("typed into chat %s: %s", self.target, reply)
+            reply = self.type_into_chat(text)
             if reply == "ok": return
             send_word("ask")
             if "accessibility" in reply:
                 self.say("To type into your chat, turn on Desk Buddy Voice in System Settings, "
                          "Privacy and Security, Accessibility.")
-            elif "gone" in reply:
-                self.target = None; save_target(None, None)
-                self.say("Open Claude Code first, then hold my head and talk.")
+            elif reply == "no chat":
+                self.say(NO_CHAT)
             else:
                 self.say("I couldn't get to your Claude chat.")
+
+    def type_into_chat(self, text):
+        """Type into the chat used last; if its window is gone, try the one before it,
+        and with no chat known, the Claude desktop app if it's open."""
+        while True:
+            sid, app = self.target
+            fallback = not sid
+            if fallback: sid, app = "claude-desktop-app", DESKTOP_APP
+            try:
+                reply = voice_cmd("send %s\t%s\t%s" % (sid, app or "-", text), 10.0)
+            except OSError as e:
+                reply = "error: %s" % e
+            if "could not focus" in reply and app and app != "-":
+                # macOS won't let a background helper pull another app forward (the Claude
+                # desktop app, mostly). Launch Services may, so ask it, then try once more.
+                subprocess.run(["open", "-b", app], capture_output=True)
+                time.sleep(0.6)
+                try:
+                    reply = voice_cmd("send %s\t%s\t%s" % (sid, app, text), 10.0)
+                except OSError as e:
+                    reply = "error: %s" % e
+            log.info("typed into chat %s: %s", sid, reply)
+            if "gone" not in reply: return reply
+            if fallback: return "no chat"
+            self.forget(sid)
 
 voice = Voice()
 

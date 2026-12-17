@@ -158,6 +158,18 @@ final class Listener {
     }
 }
 
+// The app whose window is in front, read from the live window list. (NSWorkspace's
+// frontmostApplication goes stale in a background helper like this one.)
+func frontPID() -> pid_t? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] else { return nil }
+    let me = ProcessInfo.processInfo.processIdentifier
+    for w in list where (w[kCGWindowLayer as String] as? Int) == 0 {
+        if let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != me { return pid }
+    }
+    return nil
+}
+
 // Typing into the user's Claude Code chat. Needs Accessibility permission.
 final class Typist {
     private struct Target { let pid: pid_t; let window: AXUIElement?; let bundle: String? }
@@ -169,7 +181,8 @@ final class Typist {
     }
 
     func mark(_ id: String, _ bundle: String) -> String {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return "error: no app in front" }
+        guard let pid = frontPID(), let app = NSRunningApplication(processIdentifier: pid)
+        else { return "error: no app in front" }
         // Hooks can fire while another app is in front (a chat opening in the background,
         // or the Claude desktop app starting a session while you're in Terminal). Marking
         // then would aim this chat at the wrong app, so only mark the chat's own app.
@@ -210,10 +223,10 @@ final class Typist {
             AXUIElementPerformAction(w, kAXRaiseAction as CFString)
         }
         let deadline = Date().addingTimeInterval(1.5)
-        while Date() < deadline, NSWorkspace.shared.frontmostApplication?.processIdentifier != t.pid {
+        while Date() < deadline, frontPID() != t.pid {
             Thread.sleep(forTimeInterval: 0.05)
         }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == t.pid else { return "error: could not focus chat" }
+        guard frontPID() == t.pid else { return "error: could not focus chat" }
         Thread.sleep(forTimeInterval: 0.15)
 
         // Paste (faster and layout-proof compared to typing), press Return, put the clipboard back.
@@ -278,4 +291,9 @@ server.stateUpdateHandler = { state in
 server.start(queue: commands)
 listener.requestPermissions()                          // ask once, right away, not on the first press
 _ = Typist.trusted(prompt: true)                       // and for typing into the Claude Code chat
-dispatchMain()
+// A real app run loop, not dispatchMain(): without it macOS never updates
+// NSWorkspace.frontmostApplication, so it stays stuck on whatever app was in front
+// at launch (and the Claude desktop app is never seen in front).
+let nsApp = NSApplication.shared
+nsApp.setActivationPolicy(.accessory)
+nsApp.run()

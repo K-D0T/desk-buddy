@@ -26,7 +26,7 @@ and restart Claude Code.
 
 ## Talk to Claude
 
-Hold the buddy's head, say what you want, let go. Your words are typed into the
+Press and hold the puck, say what you want, let go. Your words are typed into the
 Claude Code chat you used last (it pops to the front) and sent, and Claude answers
 there like any other message.
 
@@ -59,7 +59,7 @@ Log: `~/.claude/desk-buddy/bridge.log` (Windows: `%USERPROFILE%\.claude\desk-bud
 - No `connected` line: try another cable (some are charge-only) or port.
 - Other USB-serial gadgets plugged in: unplug them, or set `DESK_BUDDY_PORT`
   (e.g. `/dev/cu.usbmodem1234` or `COM5`) before starting Claude Code.
-- Holding the head does nothing (Mac): look for `voice:` lines in the log. If it says
+- Pressing the puck does nothing (Mac): look for `voice:` lines in the log. If it says
   permission denied, turn on Desk Buddy Voice in System Settings > Privacy & Security
   > Microphone and > Speech Recognition.
 - `heard:` lines show what it understood; `claude:` lines show the answer.
