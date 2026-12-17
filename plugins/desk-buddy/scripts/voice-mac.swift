@@ -7,8 +7,9 @@
 //   "start\n" -> starts listening, replies "ok" or "error: <why>"
 //   "stop\n"  -> stops listening, replies "text: <what was said>"
 //   "cancel\n"-> stops listening and throws it away, replies "ok"
-//   "mark <id>\n" -> remembers the app + window in front right now (where that
-//                    Claude Code chat lives), replies "ok"
+//   "mark <id>\t<app bundle id or ->\n" -> remembers the window in front right now
+//                    (where that Claude Code chat lives), but only if it belongs to
+//                    that app, replies "ok" or "skipped"
 //   "send <id>\t<app bundle id or ->\t<text>\n" -> brings that window (or, if it was
 //                    never marked, that app) to the front, pastes the text and
 //                    presses Return, replies "ok" or "error: <why>"
@@ -159,7 +160,7 @@ final class Listener {
 
 // Typing into the user's Claude Code chat. Needs Accessibility permission.
 final class Typist {
-    private struct Target { let pid: pid_t; let window: AXUIElement? }
+    private struct Target { let pid: pid_t; let window: AXUIElement?; let bundle: String? }
     private var targets: [String: Target] = [:]
 
     static func trusted(prompt: Bool) -> Bool {
@@ -167,8 +168,12 @@ final class Typist {
         return AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary)
     }
 
-    func mark(_ id: String) -> String {
+    func mark(_ id: String, _ bundle: String) -> String {
         guard let app = NSWorkspace.shared.frontmostApplication else { return "error: no app in front" }
+        // Hooks can fire while another app is in front (a chat opening in the background,
+        // or the Claude desktop app starting a session while you're in Terminal). Marking
+        // then would aim this chat at the wrong app, so only mark the chat's own app.
+        if bundle != "-", app.bundleIdentifier != bundle { return "skipped" }
         var window: AXUIElement?
         if Typist.trusted(prompt: false) {
             var value: CFTypeRef?
@@ -178,8 +183,9 @@ final class Typist {
                 window = (v as! AXUIElement)
             }
         }
-        targets[id] = Target(pid: app.processIdentifier, window: window)
-        if targets.count > 50 { targets.removeAll(); targets[id] = Target(pid: app.processIdentifier, window: window) }
+        let t = Target(pid: app.processIdentifier, window: window, bundle: app.bundleIdentifier)
+        if targets.count > 50 { targets.removeAll() }
+        targets[id] = t
         return "ok"
     }
 
@@ -187,9 +193,10 @@ final class Typist {
         guard Typist.trusted(prompt: true) else { return "error: accessibility permission" }
         var target = targets[id]
         if let t = target, NSRunningApplication(processIdentifier: t.pid)?.isTerminated ?? true { target = nil }
+        if let t = target, bundle != "-", t.bundle != bundle { target = nil }   // marked in the wrong app
         if target == nil, bundle != "-",
            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
-            target = Target(pid: running.processIdentifier, window: nil)
+            target = Target(pid: running.processIdentifier, window: nil, bundle: bundle)
         }
         guard let t = target, let app = NSRunningApplication(processIdentifier: t.pid), !app.isTerminated
         else { return "error: chat window gone" }
@@ -242,7 +249,8 @@ func serve(_ conn: NWConnection) {
         let cmd = String(decoding: data ?? Data(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let reply: String
         if cmd.hasPrefix("mark ") {
-            reply = typist.mark(String(cmd.dropFirst(5)))
+            let f = cmd.dropFirst(5).split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            reply = typist.mark(f[0], f.count > 1 ? f[1] : "-")
         } else if cmd.hasPrefix("send ") {
             let f = cmd.dropFirst(5).split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
             reply = f.count == 3 ? typist.send(f[0], f[1], f[2]) : "error: bad send"

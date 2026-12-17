@@ -251,7 +251,9 @@ class Voice:
             save_target(sid, app)
         if word in ("think", "idle") and IS_MAC and self.ready:
             # You just sent a message / opened a chat, so its window is in front: remember it.
-            try: voice_cmd("mark " + sid, 2.0)
+            try:
+                if voice_cmd("mark %s\t%s" % (sid, app), 2.0) == "skipped":
+                    log.info("not marking %s: %s is not in front", sid[:8], app)
             except OSError: pass
 
     def button_down(self):
