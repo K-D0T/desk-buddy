@@ -72,8 +72,12 @@ session starts it again.
   127.0.0.1:47321 (`scripts/desk-buddy.sh`). `work` becomes `work:search`,
   `work:edit` or `work:run` by tool; the bridge sends both words, so older firmware
   just shows `work`. `party` is only sent after a `git push` or `gh pr merge`.
-- The bridge also sends `clock HHMM` and `season xmas|newyear|bday|none` on connect
-  and every 5 minutes (birthday from `~/.claude/desk-buddy/birthday`, `MM-DD`).
+- The bridge also sends `clock HHMM` and `season <theme>` on connect and every 5
+  minutes. Themes follow the calendar (northern hemisphere) with holidays on top;
+  `~/.claude/desk-buddy/birthday` (`MM-DD`) adds the birthday, and
+  `~/.claude/desk-buddy/theme` forces one (`winter`, `spring`, `summer`, `fall`,
+  `valentine`, `halloween`, `xmas`, `newyear`, `bday`, `none`). After changing that
+  file, send `theme` to the bridge to apply it right away.
 - `scripts/start-bridge.sh` (SessionStart): starts the bridge if needed, and replaces
   one left over from an older plugin version.
 - `scripts/bridge.py` (macOS/Linux) and `scripts/bridge.ps1` (Windows): keep the serial

@@ -80,16 +80,26 @@ def log_lines(buf, data):
     return buf
 
 BIRTHDAY_FILE = os.path.join(HOME, "birthday")    # optional: one line, MM-DD
+THEME_FILE = os.path.join(HOME, "theme")          # optional: force one theme, e.g. "summer" or "none"
+THEMES = ("none", "winter", "spring", "summer", "fall", "xmas", "newyear", "bday", "valentine", "halloween")
+
+def read_small(path):
+    try:
+        return open(path).read().strip().lower()
+    except OSError:
+        return ""
 
 def season_now(t):
-    try:
-        bday = open(BIRTHDAY_FILE).read().strip()
-    except OSError:
-        bday = ""
-    if bday == time.strftime("%m-%d", t): return "bday"
-    if (t.tm_mon, t.tm_mday) in ((12, 31), (1, 1)): return "newyear"
+    forced = read_small(THEME_FILE)
+    if forced in THEMES: return forced
+    md = (t.tm_mon, t.tm_mday)
+    if read_small(BIRTHDAY_FILE) == time.strftime("%m-%d", t): return "bday"
+    if md in ((12, 31), (1, 1)): return "newyear"
     if t.tm_mon == 12: return "xmas"
-    return "none"
+    if t.tm_mon == 10 and t.tm_mday >= 24: return "halloween"
+    if t.tm_mon == 2 and 10 <= t.tm_mday <= 14: return "valentine"
+    return {1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring", 6: "summer",
+            7: "summer", 8: "summer", 9: "fall", 10: "fall", 11: "fall"}[t.tm_mon]
 
 def send_clock():
     """The board has no clock: tell it the time (nightcap, morning coffee) and the season (hats)."""
@@ -148,6 +158,8 @@ class Handler(socketserver.StreamRequestHandler):
         if not parts or not re.fullmatch(r"[a-z]{1,10}(:[a-z]{1,10})?", parts[0]): return
         # "work:search" goes to the board as two lines in one write: old firmware just
         # shows "work" and ignores "search"; new firmware shows the magnifying glass.
+        if parts[0] == "theme":                     # theme file changed: re-send it now
+            send_clock(); return
         words = parts[0].split(":")
         word = words[0]
         send_word("\n".join(words))

@@ -35,9 +35,24 @@ and restart Claude Code.
 coffee in the morning). Wake it after a long nap and it jumps with a "!". After
 midnight it wears a nightcap, and if you're still working late it yawns at you.
 
-**Holidays:** a Santa hat and snow all December, fireworks on New Year's Eve and Day.
-For a birthday party hat and confetti, put the date in
-`~/.claude/desk-buddy/birthday` as `MM-DD` (for example `03-14`).
+**Seasons and holidays:** it dresses for the time of year.
+
+| When                 | Theme                                        |
+|----------------------|----------------------------------------------|
+| January, February    | knit beanie, snow                            |
+| March to May         | flower on its head, drifting petals          |
+| June to August       | straw sun hat, shining sun                   |
+| September to November| a leaf on its head, falling leaves           |
+| February 10 to 14    | floating hearts                              |
+| October 24 to 31     | witch hat, bats                              |
+| December             | Santa hat, snow                              |
+| December 31, January 1 | fireworks                                  |
+| your birthday        | party hat, confetti                          |
+
+For the birthday, put the date in `~/.claude/desk-buddy/birthday` as `MM-DD` (for
+example `03-14`). To pick a theme yourself, put its name (`winter`, `spring`,
+`summer`, `fall`, `valentine`, `halloween`, `xmas`, `newyear`, `bday` or `none`) in
+`~/.claude/desk-buddy/theme`; delete the file to go back to the calendar.
 
 **The puck:** hold it to talk (below). Tap it twice quickly for a trick (wave, spin or
 dance); tap it three or more times to pet it (hearts).

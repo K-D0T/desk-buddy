@@ -61,16 +61,30 @@ $nextTry = [DateTime]::MinValue
 
 # The board has no clock: tell it the time (nightcap, morning coffee) and the season (hats).
 $BirthdayFile = Join-Path $Dir 'birthday'    # optional: one line, MM-DD
+$ThemeFile = Join-Path $Dir 'theme'          # optional: force one theme, e.g. "summer" or "none"
+$Themes = @('none', 'winter', 'spring', 'summer', 'fall', 'xmas', 'newyear', 'bday', 'valentine', 'halloween')
 $nextClock = [DateTime]::MaxValue
+function Read-Small([string]$path) {
+    try { return (Get-Content -Raw $path -ErrorAction Stop).Trim().ToLower() } catch { return '' }
+}
+function Get-Season([DateTime]$now) {
+    $forced = Read-Small $ThemeFile
+    if ($Themes -contains $forced) { return $forced }
+    $m = $now.Month; $d = $now.Day
+    if ((Read-Small $BirthdayFile) -eq $now.ToString('MM-dd')) { return 'bday' }
+    if (($m -eq 12 -and $d -eq 31) -or ($m -eq 1 -and $d -eq 1)) { return 'newyear' }
+    if ($m -eq 12) { return 'xmas' }
+    if ($m -eq 10 -and $d -ge 24) { return 'halloween' }
+    if ($m -eq 2 -and $d -ge 10 -and $d -le 14) { return 'valentine' }
+    if ($m -le 2) { return 'winter' }
+    if ($m -le 5) { return 'spring' }
+    if ($m -le 8) { return 'summer' }
+    return 'fall'
+}
 function Send-Clock {
     if (-not $script:port) { return }
     $now = [DateTime]::Now
-    $bday = ''
-    try { $bday = (Get-Content -Raw $BirthdayFile -ErrorAction Stop).Trim() } catch {}
-    $season = if ($bday -eq $now.ToString('MM-dd')) { 'bday' }
-              elseif (($now.Month -eq 12 -and $now.Day -eq 31) -or ($now.Month -eq 1 -and $now.Day -eq 1)) { 'newyear' }
-              elseif ($now.Month -eq 12) { 'xmas' } else { 'none' }
-    Send-Word ("clock {0}`nseason {1}" -f $now.ToString('HHmm'), $season)
+    Send-Word ("clock {0}`nseason {1}" -f $now.ToString('HHmm'), (Get-Season $now))
 }
 
 function Send-Word([string]$word) {
@@ -310,6 +324,7 @@ while ($true) {
                 if ($parts[0] -cnotmatch '^[a-z]{1,10}(:[a-z]{1,10})?$') { continue }
                 # "work:search" goes to the board as two lines: old firmware just shows
                 # "work" and ignores "search"; new firmware shows the magnifying glass.
+                if ($parts[0] -eq 'theme') { Send-Clock; continue }   # theme file changed: re-send it now
                 $words = $parts[0] -split ':'
                 $word = $words[0]
                 Send-Word ($words -join "`n")
