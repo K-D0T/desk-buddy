@@ -10,12 +10,12 @@
 // (the desk-buddy.sh hook does this). You can also type them in Serial Monitor.
 //
 // Library: "GFX Library for Arduino" (moononournation)
-// Tools menu: Board "ESP32S3 Dev Module", USB CDC On Boot "Disabled", Upload Speed 460800, Flash Size "16MB"
+// Tools menu: Board "ESP32S3 Dev Module", USB CDC On Boot "Disabled", Flash Size "16MB"
 
 #include <Arduino_GFX_Library.h>
 
 // 0 = board upright on the desk. In the puck (USB-C to the right) use 1, or 3 if sideways.
-#define SCREEN_ROTATION 0
+#define SCREEN_ROTATION 1
 
 #define LCD_DC 8
 #define LCD_CS 9
@@ -613,10 +613,10 @@ int act = P_IDLE;
 unsigned long actSince = 0, lastEvent = 0, pendingThinkAt = 0, grabStart = 0;
 bool lastHeld = false;
 
+bool doneGlow = false;   // after "done", the strip stays soft green until something new happens
 void setAct(int a) {
   if (a == P_WORK && act != P_WORK) grabStart = millis();   // pull the laptop out first
-  static const char *NAMES[] = { "idle", "think", "work", "grab", "done", "ask", "listen", "sleep" };
-  if (a != act) Serial.printf("state: %s\n", NAMES[a]);
+  if (a == P_DONE) doneGlow = true; else if (a != P_IDLE) doneGlow = false;
   act = a; actSince = millis(); lastEvent = millis();
 }
 
@@ -632,8 +632,44 @@ void handleCommand(String c) {
   Serial.printf("pet: %s\n", c.c_str());
 }
 
+// ---------- Mood glow (RGB strip through 3 transistors) ----------
+#define LED_R 21
+#define LED_G 14
+#define LED_B 13
+#define GLOW_MAX 1.0f          // overall brightness, 0.0 to 1.0
+float glowR = 0, glowG = 0, glowB = 0;   // what the strip shows now (fades toward target)
+
+void moodColour(int pose, unsigned long now, float &r, float &g, float &b) {
+  float t = now / 1000.0f;
+  float breathe = 0.55f + 0.45f * sinf(t * 2.0f);          // slow pulse
+  switch (pose) {
+    case P_THINK:  r = 150; g = 40;  b = 255; { float k = 0.35f + 0.65f * (0.5f + 0.5f * sinf(t * 4.0f)); r *= k; g *= k; b *= k; } break;  // purple, pulsing
+    case P_WORK:
+    case P_GRAB:   r = 255; g = 30;  b = 0;   { float k = 0.75f + 0.25f * (random(100) / 100.0f); r *= k; g *= k; } break;  // orange, flickering like typing
+    case P_DONE:   r = 0;   g = 255; b = 40;  { float k = ((now / 180) % 2) ? 1.0f : 0.35f; r *= k; g *= k; b *= k; } break;  // green, flashing
+    case P_ASK:    r = 255; g = 0;   b = 0;   { float k = ((now / 400) % 2) ? 1.0f : 0.15f; r *= k; } break;           // red, blinking: needs you
+    case P_LISTEN: r = 0;   g = 120; b = 255; { float k = 0.6f + 0.4f * sinf(t * 9.0f); r *= k; g *= k; b *= k; } break;  // blue, quick pulse
+    case P_SLEEP:  r = 30;  g = 0;   b = 60;  { float k = 0.25f + 0.75f * (0.5f + 0.5f * sinf(t * 0.8f)); r *= k; b *= k; } break; // dim violet, slow breath
+    default:
+      if (doneGlow) { r = 0; g = 150; b = 25; break; }                                        // finished: steady soft green
+      r = 255; g = 120; b = 50;  r *= breathe * 0.45f; g *= breathe * 0.45f; b *= breathe * 0.45f; break; // idle: warm, soft breathing
+  }
+}
+
+void updateGlow(int pose, unsigned long now) {
+  float r, g, b;
+  moodColour(pose, now, r, g, b);
+  float ease = (pose == P_DONE || pose == P_ASK || pose == P_LISTEN || pose == P_WORK || pose == P_GRAB) ? 0.5f : 0.08f;
+  glowR += (r - glowR) * ease; glowG += (g - glowG) * ease; glowB += (b - glowB) * ease;
+  analogWrite(LED_R, (int)(glowR * GLOW_MAX));
+  analogWrite(LED_G, (int)(glowG * GLOW_MAX));
+  analogWrite(LED_B, (int)(glowB * GLOW_MAX));
+}
+
 void setup() {
   Serial.begin(115200);
+  pinMode(LED_R, OUTPUT); pinMode(LED_G, OUTPUT); pinMode(LED_B, OUTPUT);
+  analogWrite(LED_R, 0); analogWrite(LED_G, 0); analogWrite(LED_B, 0);
   pinMode(SWITCH_PIN, INPUT_PULLUP);
   pinMode(LCD_BL, OUTPUT);
   analogWrite(LCD_BL, 255);
@@ -655,11 +691,10 @@ void loop() {
 
   bool held = digitalRead(SWITCH_PIN) == LOW;
   if (held != lastHeld) { delay(12); held = digitalRead(SWITCH_PIN) == LOW; }
-  if (held && !lastHeld) { lastEvent = now; if (act == P_SLEEP || act == P_DONE) setAct(P_IDLE); Serial.println("button: down"); }
+  if (held && !lastHeld) { lastEvent = now; doneGlow = false; if (act == P_SLEEP || act == P_DONE) setAct(P_IDLE); Serial.println("button: down"); }
   if (!held && lastHeld) { lastEvent = now; if (act == P_ASK) setAct(P_IDLE); Serial.println("button: up"); }
   lastHeld = held;
 
-  now = millis();   // re-read: setAct() above may have stamped a later millis(), and now - lastEvent would wrap
   if (act == P_DONE && now - actSince > 3500) setAct(P_IDLE);
   if ((act == P_WORK || act == P_THINK) && now - lastEvent > 10UL * 60 * 1000) setAct(P_IDLE);
   if (act == P_IDLE && now - lastEvent > 3UL * 60 * 1000) setAct(P_SLEEP);
@@ -671,5 +706,6 @@ void loop() {
     pose = P_GRAB; frame = (now - grabStart) / POSE_MS[P_GRAB];
   }
   if (pose != shownPose || frame != shownFrame) { drawFrame(pose, frame); shownPose = pose; shownFrame = frame; }
+  updateGlow(pose, now);
   delay(10);
 }

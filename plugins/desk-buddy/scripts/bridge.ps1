@@ -1,6 +1,11 @@
 # Desk Buddy bridge for Windows (built-in Windows PowerShell 5.1, no installs).
 # Keeps the board's COM port open (opening it can reset the board) and forwards
 # words from the Claude Code hook sent to 127.0.0.1:47321.
+#
+# Talk to Claude: hold the buddy's head, talk, let go. The bridge records the
+# microphone (Windows' built-in winmm recorder), turns it into text (Windows'
+# built-in System.Speech) and types it into the Claude Code chat you used last,
+# which it brings to the front.
 $ErrorActionPreference = 'Stop'
 $Dir = Join-Path $env:USERPROFILE '.claude\desk-buddy'
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -46,12 +51,176 @@ function Open-Board([string]$name) {
 # Single instance: if the TCP port is taken, another bridge is already running.
 $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), $TcpPort
 try { $listener.Start() } catch { exit 0 }
-Log 'bridge starting'
+Set-Content -Path (Join-Path $Dir 'bridge.where') -Value ($PSScriptRoot -replace '\\', '/')
+Log "bridge starting ($PSScriptRoot)"
 
 $port = $null
 $pending = $null
 $buf = ''
 $nextTry = [DateTime]::MinValue
+
+function Send-Word([string]$word) {
+    if ($script:port) {
+        try { $script:port.Write("$word`n"); Log "sent: $word" }
+        catch { Drop-Port $_.Exception.Message; $script:pending = $word }
+    } else {
+        $script:pending = $word; Log "queued (board not connected yet): $word"
+    }
+}
+
+# ---------------------------------------------------------------- talk to Claude
+
+$WavPath = Join-Path $Dir 'voice.wav'
+$TargetFile = Join-Path $Dir 'last-chat'
+$MinHold = 0.35                                 # shorter presses are taps: ignored
+
+$voiceOk = $true
+try {
+    Add-Type -AssemblyName System.Speech
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class DeskBuddyWin {
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+    static extern int mciSendStringW(string cmd, StringBuilder ret, int len, IntPtr hwnd);
+    public static int Mci(string cmd) { return mciSendStringW(cmd, null, 0, IntPtr.Zero); }
+
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    // Windows only lets the app you're using pick the front window; tapping Alt first
+    // makes this background helper count as "in use" for a moment.
+    public static bool Focus(IntPtr h) {
+        if (IsIconic(h)) ShowWindow(h, 9);
+        keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        SetForegroundWindow(h);
+        for (int i = 0; i < 30 && GetForegroundWindow() != h; i++) System.Threading.Thread.Sleep(50);
+        return GetForegroundWindow() == h;
+    }
+}
+'@
+    $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+} catch {
+    $voiceOk = $false; Log "voice unavailable: $($_.Exception.Message)"
+}
+
+$recognizer = $null
+$recording = $false
+$pressedAt = [DateTime]::MinValue
+$targetSid = $null                              # the Claude Code chat used last...
+$targetHwnd = [IntPtr]::Zero                    # ...and the window it lives in
+try {
+    $saved = (Get-Content $TargetFile -ErrorAction Stop) -split ' '
+    $targetSid = $saved[0]; $targetHwnd = [IntPtr][long]$saved[1]
+} catch {}
+
+function Say([string]$text) {
+    if (-not $voiceOk) { return }
+    try { $synth.SpeakAsyncCancelAll(); if ($text) { [void]$synth.SpeakAsync($text) } } catch {}
+}
+
+function Hook-Event([string]$word, [string]$sid) {
+    if ($word -eq 'sleep') {                    # that chat closed
+        if ($sid -eq $script:targetSid) { $script:targetSid = $null; Remove-Item $TargetFile -ErrorAction SilentlyContinue }
+        return
+    }
+    $changed = $sid -ne $script:targetSid
+    $script:targetSid = $sid
+    if (($word -eq 'think' -or $word -eq 'idle') -and $voiceOk) {
+        # You just sent a message / opened a chat, so its window is in front: remember it.
+        $h = [DeskBuddyWin]::GetForegroundWindow()
+        if ($h -ne [IntPtr]::Zero) { $changed = $changed -or ($h -ne $script:targetHwnd); $script:targetHwnd = $h }
+    }
+    if ($changed) {
+        Log "chat in use: $($sid.Substring(0, [Math]::Min(8, $sid.Length))) (window $($script:targetHwnd))"
+        try { Set-Content -Path $TargetFile -Value "$sid $([long]$script:targetHwnd)" } catch {}
+    }
+}
+
+function Get-Recognizer {
+    if ($script:recognizer) { return $script:recognizer }
+    $all = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+    $info = $all | Where-Object { $_.Culture.Name -eq [Globalization.CultureInfo]::CurrentUICulture.Name } | Select-Object -First 1
+    if (-not $info) { $info = $all | Where-Object { $_.Culture.Name -like 'en-*' } | Select-Object -First 1 }
+    if (-not $info) { $info = $all | Select-Object -First 1 }
+    if (-not $info) { return $null }
+    $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine $info
+    $r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+    $script:recognizer = $r
+    return $r
+}
+
+function Transcribe {
+    $r = Get-Recognizer
+    if (-not $r) { Log 'no Windows speech recognizer installed'; return $null }
+    $parts = @()
+    try {
+        $r.SetInputToWaveFile($WavPath)
+        while ($true) {
+            $res = $r.Recognize()
+            if (-not $res) { break }
+            if ($res.Text) { $parts += $res.Text }
+        }
+    } catch { Log "transcribe failed: $($_.Exception.Message)" }
+    finally { try { $r.SetInputToNull() } catch {} }
+    return ($parts -join ' ').Trim()
+}
+
+function Type-IntoChat([string]$text) {
+    if (-not $script:targetSid -or $script:targetHwnd -eq [IntPtr]::Zero -or -not [DeskBuddyWin]::IsWindow($script:targetHwnd)) {
+        Send-Word 'ask'; Say 'Open Claude Code first, then hold my head and talk.'; return
+    }
+    if (-not [DeskBuddyWin]::Focus($script:targetHwnd)) {
+        Log 'could not focus chat window'; Send-Word 'ask'; Say "I couldn't get to your Claude chat."; return
+    }
+    Start-Sleep -Milliseconds 150
+    # Paste (faster and layout-proof compared to typing), press Enter, put the clipboard back.
+    $old = $null; try { if ([Windows.Forms.Clipboard]::ContainsText()) { $old = [Windows.Forms.Clipboard]::GetText() } } catch {}
+    [Windows.Forms.Clipboard]::SetText($text)
+    [Windows.Forms.SendKeys]::SendWait('^v')
+    Start-Sleep -Milliseconds 350
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep -Milliseconds 500
+    try { if ($old) { [Windows.Forms.Clipboard]::SetText($old) } } catch {}
+    Log "typed into chat $script:targetSid"
+}
+
+function Button-Down {
+    if (-not $voiceOk) { return }
+    $script:pressedAt = [DateTime]::Now
+    [void][DeskBuddyWin]::Mci('close dbrec')
+    $rc = [DeskBuddyWin]::Mci('open new type waveaudio alias dbrec')
+    if ($rc -eq 0) {
+        [void][DeskBuddyWin]::Mci('set dbrec bitspersample 16 channels 1 samplespersec 16000 bytespersec 32000 alignment 2')
+        $rc = [DeskBuddyWin]::Mci('record dbrec')
+    }
+    $script:recording = ($rc -eq 0)
+    if ($script:recording) { Log 'listening' } else { Log "microphone error $rc"; Say "Sorry, I can't hear you. Check that a microphone is connected." }
+}
+
+function Button-Up {
+    if (-not $script:recording) { return }
+    $script:recording = $false
+    $held = ([DateTime]::Now - $script:pressedAt).TotalSeconds
+    if ($held -lt $MinHold) { [void][DeskBuddyWin]::Mci('close dbrec'); return }   # a tap, not a question
+    Start-Sleep -Milliseconds 250               # don't clip the last word
+    [void][DeskBuddyWin]::Mci('stop dbrec')
+    Remove-Item $WavPath -ErrorAction SilentlyContinue
+    [void][DeskBuddyWin]::Mci("save dbrec `"$WavPath`"")
+    [void][DeskBuddyWin]::Mci('close dbrec')
+    $text = Transcribe
+    if ($null -eq $text) { Send-Word 'ask'; Say "Speech recognition isn't installed. Add English speech in Windows Settings, Time and language, Speech."; return }
+    $text = ($text -replace '\s+', ' ').Trim()
+    Log "heard: $text"
+    if (-not $text) { Send-Word 'idle'; return }
+    Type-IntoChat $text
+}
+
+# ---------------------------------------------------------------- main loop
 
 function Log-Board([string]$text) {
     $script:buf += $text
@@ -59,7 +228,13 @@ function Log-Board([string]$text) {
         $i = $script:buf.IndexOf("`n")
         $line = $script:buf.Substring(0, $i).Trim()
         $script:buf = $script:buf.Substring($i + 1)
-        if ($line) { Log "board: $line" }
+        if ($line) {
+            Log "board: $line"
+            try {
+                if ($line -eq 'button: down') { Button-Down }
+                elseif ($line -eq 'button: up') { Button-Up }
+            } catch { Log "voice error: $($_.Exception.Message)" }
+        }
     }
 }
 
@@ -82,7 +257,7 @@ while ($true) {
                 $end = [DateTime]::Now.AddSeconds($BootWait)
                 while ([DateTime]::Now -lt $end) {
                     Start-Sleep -Milliseconds 200
-                    Log-Board $p.ReadExisting()
+                    [void]$p.ReadExisting()             # boot chatter, not button presses
                 }
                 $port = $p
                 if ($pending) {
@@ -111,17 +286,14 @@ while ($true) {
         try {
             $client.ReceiveTimeout = 1000
             $reader = New-Object System.IO.StreamReader $client.GetStream()
-            $word = $reader.ReadLine()
-            if ($word) {
-                $word = $word.Trim()
+            # "<word>" or "<word> <session_id> <app>" from the Claude Code hook
+            $parts = @(([string]$reader.ReadLine()).Trim() -split '\s+' | Where-Object { $_ })
+            if ($parts.Count -gt 0) {
+                $word = $parts[0]
                 if ($word.Length -gt 20) { $word = $word.Substring(0, 20) }
-            }
-            if ($word) {
-                if ($port) {
-                    try { $port.Write("$word`n"); Log "sent: $word" }
-                    catch { Drop-Port $_.Exception.Message; $pending = $word }
-                } else {
-                    $pending = $word; Log "queued (board not connected yet): $word"
+                Send-Word $word
+                if ($parts.Count -gt 1 -and $parts[1] -match '^[A-Za-z0-9-]{8,64}$') {
+                    try { Hook-Event $word $parts[1] } catch { Log "voice error: $($_.Exception.Message)" }
                 }
             }
         } catch {} finally { $client.Close() }

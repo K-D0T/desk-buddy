@@ -1,5 +1,5 @@
 {
   "name": "desk-buddy",
-  "version": "1.1.0",
-  "description": "Drives the Desk Buddy pixel pet over USB: it thinks, works, cheers and sleeps along with Claude Code."
+  "version": "1.2.0",
+  "description": "Drives the Desk Buddy pixel pet over USB: it thinks, works, cheers and sleeps along with Claude Code, and lets you talk to Claude by holding its head."
 }
