@@ -1,15 +1,30 @@
 #!/bin/bash
 # SessionStart: make sure the Desk Buddy bridge is running (it outlives the session).
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if { : > /dev/tcp/127.0.0.1/47321; } 2>/dev/null; then
-  "$HERE/desk-buddy.sh" idle; exit 0                     # already running: wake the pet
+STATE_DIR="$HOME/.claude/desk-buddy"
+
+running() { { : > /dev/tcp/127.0.0.1/47321; } 2>/dev/null; }
+
+if running; then
+  # A bridge from an older plugin version keeps running after an update: replace it.
+  if [ "$(cat "$STATE_DIR/bridge.where" 2>/dev/null)" != "$HERE" ] && [ "$(uname -s)" = Darwin ]; then
+    pkill -f "desk-buddy.*/scripts/bridge.py" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 0.3; done
+  elif [ "$(cat "$STATE_DIR/bridge.where" 2>/dev/null)" != "$(cygpath -m "$HERE" 2>/dev/null)" ] && \
+       case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) true;; *) false;; esac; then
+    powershell.exe -NoProfile -Command \
+      "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { \$_.CommandLine -like '*desk-buddy*bridge.ps1*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" \
+      </dev/null >/dev/null 2>&1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 0.3; done
+  fi
+  if running; then "$HERE/desk-buddy.sh" idle; exit 0; fi   # already running: wake the pet
 fi
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)                                  # Windows (Git Bash): PowerShell bridge
     PS1="$(cygpath -w "$HERE/bridge.ps1")"
     powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \
-      "Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','\"$PS1\"'" \
+      "Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-STA','-ExecutionPolicy','Bypass','-File','\"$PS1\"'" \
       </dev/null >/dev/null 2>&1
     ;;
   Darwin)                                                # macOS: Python bridge

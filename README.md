@@ -4,15 +4,15 @@ A little pixel pet that lives on your desk and reacts while Claude Code works.
 
 ## Install
 
-In Terminal:
+Open Claude Code and say:
 
-    claude plugin marketplace add K-D0T/desk-buddy
-    claude plugin install desk-buddy@desk-buddy
+> **Clone github.com/K-D0T/desk-buddy and set up my Desk Buddy.**
 
-Plug the Desk Buddy in with a USB-C data cable and start Claude Code. That's it.
+Claude does the rest and tells you when to plug it in and what to click.
 
-(Inside Claude Code you can use `/plugin marketplace add K-D0T/desk-buddy` and
-`/plugin install desk-buddy@desk-buddy` instead, then restart it.)
+Prefer to do it yourself? In Claude Code type `/plugin marketplace add K-D0T/desk-buddy`,
+then `/plugin install desk-buddy@desk-buddy`, plug the buddy in with a USB-C data cable,
+and restart Claude Code.
 
 ## What it does
 
@@ -24,7 +24,19 @@ Plug the Desk Buddy in with a USB-C data cable and start Claude Code. That's it.
 | waiting on you       | shows a "!"                             |
 | quiet for 3 minutes  | falls asleep (screen dims, Z)           |
 
-Hold the button on the side and it listens.
+## Talk to Claude
+
+Hold the buddy's head, say what you want, let go. Your words are typed into the
+Claude Code chat you used last (it pops to the front) and sent, and Claude answers
+there like any other message.
+
+- Uses your own Claude Code: no API key, no extra account.
+- Works from any app: you can be in your browser when you press.
+- **First time on a Mac:** macOS asks to let **Desk Buddy Voice** use speech
+  recognition and the microphone (click **Allow**) and Accessibility (turn it on in
+  System Settings; that's what lets it type into your chat).
+- **Windows:** nothing to set up. If it never hears you, check Settings > Privacy &
+  security > Microphone > "Let desktop apps access your microphone".
 
 ## How it works
 
@@ -47,11 +59,15 @@ Log: `~/.claude/desk-buddy/bridge.log` (Windows: `%USERPROFILE%\.claude\desk-bud
 - No `connected` line: try another cable (some are charge-only) or port.
 - Other USB-serial gadgets plugged in: unplug them, or set `DESK_BUDDY_PORT`
   (e.g. `/dev/cu.usbmodem1234` or `COM5`) before starting Claude Code.
+- Holding the head does nothing (Mac): look for `voice:` lines in the log. If it says
+  permission denied, turn on Desk Buddy Voice in System Settings > Privacy & Security
+  > Microphone and > Speech Recognition.
+- `heard:` lines show what it understood; `claude:` lines show the answer.
 
 ## Uninstall
 
     claude plugin uninstall desk-buddy@desk-buddy
-    pkill -f "desk-buddy.*bridge"          # Windows: close the hidden powershell.exe running bridge.ps1
+    pkill -f "desk-buddy.*bridge"; pkill -f DeskBuddyVoice   # Windows: close the hidden powershell.exe running bridge.ps1
 
 ## Changing the art
 
